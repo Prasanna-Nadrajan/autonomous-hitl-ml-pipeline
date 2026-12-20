@@ -7,7 +7,21 @@ authors = [
     { name = "PrasannaNadrajanR", email = "prasannanadrajan@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "boto3>=1.45.5",
+    "evidently>=0.7.23",
+    "fastapi>=0.168.3",
+    "mlflow>=3.18.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "psycopg2-binary>=2.9.13",
+    "pydantic>=2.14.4",
+    "requests>=2.34.2",
+    "scikit-learn>=1.10.0",
+    "sqlalchemy>=2.1.10",
+    "uvicorn>=0.58.0",
+    "xgboost>=3.4.1",
+]
 
 [project.scripts]
 self-healing-ml-pipeline = "self_healing_ml_pipeline:main"

@@ -9,7 +9,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mlops"]
       interval: 5s
@@ -30,17 +30,10 @@ services:
       - minio_data:/data
 
   minio-setup:
-    image: cgr.dev/chainguard/minio-client:latest
+    image: self-healing-ml-pipeline-api:latest
     depends_on:
       - minio
-    entrypoint: >
-      /bin/sh -c "
-      sleep 5;
-      mc alias set myminio http://minio:9000 minioadmin minioadmin;
-      mc mb myminio/mlflow-artifacts --ignore-existing;
-      mc mb myminio/dvc-storage --ignore-existing;
-      exit 0;
-      "
+    entrypoint: ["uv", "run", "--no-sync", "python", "-c", "import time, boto3; time.sleep(5); s3 = boto3.client('s3', endpoint_url='http://minio:9000', aws_access_key_id='minioadmin', aws_secret_access_key='minioadmin'); existing = [b['Name'] for b in s3.list_buckets().get('Buckets', [])]; [s3.create_bucket(Bucket=b) for b in ['mlflow-artifacts', 'dvc-storage'] if b not in existing]; print('Buckets ready')"]
 
   mlflow:
     image: ghcr.io/mlflow/mlflow:v3.18.2-full
@@ -58,7 +51,7 @@ services:
       - "5000:5000"
     command: >
       mlflow server
-      --backend-store-uri postgresql://mlops:mlops_pass@postgres:5432/mlops_db
+      --backend-store-uri postgresql://mlops:mlops_pass@postgres:5432/mlflow_db
       --default-artifact-root s3://mlflow-artifacts/
       --host 0.0.0.0
       --port 5000

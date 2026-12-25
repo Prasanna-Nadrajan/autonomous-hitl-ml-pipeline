@@ -29,11 +29,15 @@ os.environ["MLFLOW_S3_ENDPOINT_URL"] = MLFLOW_S3_ENDPOINT_URL
 os.environ["AWS_ACCESS_KEY_ID"] = AWS_ACCESS_KEY_ID
 os.environ["AWS_SECRET_ACCESS_KEY"] = AWS_SECRET_ACCESS_KEY
 
-DATASET_URL = (
-    "https://githubusercontent.com"
-    "master/data/Telco-Customer-Churn.csv"
-)
-
+DATASET_URL = "/".join([
+    "https:/",
+    "raw.githubusercontent.com",
+    "IBM",
+    "telco-customer-churn-on-icp4d",
+    "master",
+    "data",
+    "Telco-Customer-Churn.csv",
+])
 
 def load_and_prepare_data() -> pd.DataFrame:
     RAW_DATA_PATH.parent.mkdir(parents=True, exist_ok=True)

@@ -121,9 +121,13 @@ def train_baseline(promote_to_champion: bool = True):
         # Log and register the full preprocessing + XGBoost pipeline
         model_info = mlflow.sklearn.log_model(
             sk_model=pipeline,
-            artifact_path="model",
+            name="model",
             registered_model_name=MODEL_NAME,
             input_example=X_train.iloc[:3],
+            skops_trusted_types=[
+                "xgboost.core.Booster",
+                "xgboost.sklearn.XGBClassifier",
+            ],
         )
 
         print(f"Run ID: {run.info.run_id}")

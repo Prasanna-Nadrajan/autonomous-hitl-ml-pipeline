@@ -76,6 +76,7 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://mlops:mlops_pass@postgres:5432/mlops_db
       AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
       AIRFLOW__WEBSERVER__SECRET_KEY: 'super_secret_local_key'
+      POSTGRES_HOST: postgres
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
@@ -92,10 +93,6 @@ services:
       airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true &&
       airflow webserver & airflow scheduler
       "
-
-volumes:
-  postgres_data:
-  minio_data:
 
   api:
     build:
@@ -118,3 +115,7 @@ volumes:
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
       - "8001:8001"
+
+volumes:
+  postgres_data:
+  minio_data:

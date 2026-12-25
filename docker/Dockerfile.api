@@ -1,20 +1,16 @@
 FROM python:3.11-slim
 
-# Copy uv binary directly from official image
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 WORKDIR /app
 
-# Enable bytecode compilation and copy mode for Docker layers
 ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy
 
-# Install dependencies first (cached unless pyproject.toml or uv.lock changes)
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project --no-dev
+COPY .uv-cache /root/.cache/uv
+RUN uv sync --frozen --no-install-project --no-dev --offline && rm -rf /root/.cache/uv
 
-# Copy application code
 COPY src/ ./src/
 
-# Run FastAPI using the uv-managed environment
 CMD ["uv", "run", "--no-sync", "uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8001"]

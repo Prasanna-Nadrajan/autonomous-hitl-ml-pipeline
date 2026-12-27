@@ -1,3 +1,7 @@
+x-app-build: &app-build
+  context: .
+  dockerfile: docker/Dockerfile.api
+
 services:
   postgres:
     image: postgres:15
@@ -28,14 +32,45 @@ services:
       - "9001:9001"
     volumes:
       - minio_data:/data
+    restart: unless-stopped
 
   minio-setup:
+    build: *app-build
     image: self-healing-ml-pipeline-api:latest
     depends_on:
       - minio
-    entrypoint: ["uv", "run", "--no-sync", "python", "-c", "import time, boto3; time.sleep(5); s3 = boto3.client('s3', endpoint_url='http://minio:9000', aws_access_key_id='minioadmin', aws_secret_access_key='minioadmin'); existing = [b['Name'] for b in s3.list_buckets().get('Buckets', [])]; [s3.create_bucket(Bucket=b) for b in ['mlflow-artifacts', 'dvc-storage'] if b not in existing]; print('Buckets ready')"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    entrypoint:
+      - uv
+      - run
+      - --no-sync
+      - python
+      - -c
+      - |
+        import os, time, boto3
+        s3 = boto3.client(
+            "s3",
+            endpoint_url="http://minio:9000",
+            aws_access_key_id=os.getenv("MINIO_ROOT_USER", "minioadmin"),
+            aws_secret_access_key=os.getenv("MINIO_ROOT_PASSWORD", "minioadmin"),
+        )
+        for attempt in range(20):
+            try:
+                existing = [b["Name"] for b in s3.list_buckets().get("Buckets", [])]
+                for bucket in ("mlflow-artifacts", "dvc-storage"):
+                    if bucket not in existing:
+                        s3.create_bucket(Bucket=bucket)
+                print("Buckets ready")
+                break
+            except Exception as exc:
+                print(f"Waiting for MinIO ({attempt + 1}/20): {exc}")
+                time.sleep(2)
+        else:
+            raise SystemExit("MinIO did not become ready in time")
 
-  mlflow: 
+  mlflow:
     image: ghcr.io/mlflow/mlflow:v3.18.2-full
     container_name: mlops_mlflow
     depends_on:
@@ -51,18 +86,22 @@ services:
       - "5000:5000"
     command: >
       mlflow server
-      --backend-store-uri postgresql://mlops:mlops_pass@postgres:5432/mlflow_db
+      --backend-store-uri postgresql://${POSTGRES_USER:-mlops}:${POSTGRES_PASSWORD:-mlops_pass}@postgres:5432/mlflow_db
       --default-artifact-root s3://mlflow-artifacts/
       --host 0.0.0.0
       --port 5000
       --allowed-hosts "*"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
 
   prefect-server:
+    build: *app-build
     image: self-healing-ml-pipeline-api:latest
     container_name: mlops_prefect_server
-    depends_on:
-      api:
-        condition: service_started
     environment:
       PREFECT_API_DATABASE_CONNECTION_URL: sqlite+aiosqlite:////root/.prefect/prefect.db
       PREFECT_SERVER_API_HOST: 0.0.0.0
@@ -72,19 +111,23 @@ services:
     volumes:
       - prefect_data:/root/.prefect
     command: ["uv", "run", "--no-sync", "prefect", "server", "start", "--host", "0.0.0.0"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
 
-  prefect-worker:
+  api:
+    build: *app-build
     image: self-healing-ml-pipeline-api:latest
-    container_name: mlops_prefect_worker
+    container_name: mlops_api
     depends_on:
-      prefect-server:
-        condition: service_started
       postgres:
         condition: service_healthy
       mlflow:
-        condition: service_started
+        condition: service_healthy
     environment:
-      PREFECT_API_URL: http://prefect-server:4200/api
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-mlops}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlops_pass}
@@ -93,23 +136,60 @@ services:
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      UNCERTAINTY_LOW: ${UNCERTAINTY_LOW:-0.35}
+      UNCERTAINTY_HIGH: ${UNCERTAINTY_HIGH:-0.65}
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  prefect-worker:
+    build: *app-build
+    image: self-healing-ml-pipeline-api:latest
+    container_name: mlops_prefect_worker
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+      API_BASE_URL: http://api:8001
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-mlops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlops_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-mlops_db}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     volumes:
       - ./data:/app/data
       - ./flows:/app/flows
       - ./src:/app/src
     command: ["uv", "run", "--no-sync", "python", "flows/retrain_flow.py"]
+    restart: unless-stopped
 
-  api:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.api
-    container_name: mlops_api
+  dashboard:
+    build: *app-build
+    image: self-healing-ml-pipeline-api:latest
+    container_name: mlops_dashboard
     depends_on:
-      postgres:
+      api:
         condition: service_healthy
-      mlflow:
-        condition: service_started
     environment:
+      API_BASE_URL: http://api:8001
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-mlops}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlops_pass}
@@ -119,7 +199,24 @@ services:
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
-      - "8001:8001"
+      - "8501:8501"
+    volumes:
+      - ./data:/app/data
+      - ./src:/app/src
+    command:
+      - uv
+      - run
+      - --no-sync
+      - streamlit
+      - run
+      - src/dashboard.py
+      - --server.port
+      - "8501"
+      - --server.address
+      - "0.0.0.0"
+      - --server.headless
+      - "true"
+    restart: unless-stopped
 
 volumes:
   postgres_data:

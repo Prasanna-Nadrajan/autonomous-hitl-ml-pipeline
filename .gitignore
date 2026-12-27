@@ -3,3 +3,4 @@
 .venv/
 .uv-cache/
 *.csv
+data/reports/

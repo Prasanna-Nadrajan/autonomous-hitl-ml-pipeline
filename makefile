@@ -1,32 +1,34 @@
-.PHONY: setup sync up down logs train serve drift test clean
-
-setup:
-	mkdir -p dags data/raw data/incoming docker src tests
-	touch src/__init__.py tests/__init__.py
-
-sync:
-	uv sync
+.PHONY: up down ps logs train reload health traffic drift check-drift test-flow
 
 up:
-	docker compose up -d
+	docker compose up -d --build
 
 down:
 	docker compose down
 
+ps:
+	docker compose ps
+
 logs:
-	docker compose logs -f
+	docker compose logs -f api prefect-worker
 
 train:
 	uv run python -m src.train
 
-serve:
-	uv run uvicorn src.app:app --host 0.0.0.0 --port 8001 --reload
+reload:
+	curl -X POST http://localhost:8001/reload-model && echo ""
+
+health:
+	curl -s http://localhost:8001/health && echo ""
+
+traffic:
+	uv run python -m src.simulate_traffic --n 100
 
 drift:
-	uv run python src/simulate_traffic.py --inject-drift
+	uv run python -m src.simulate_traffic --n 150 --inject-drift
 
-test:
-	uv run pytest && uv run ruff check .
+check-drift:
+	uv run python -m src.drift
 
-clean:
-	docker compose down -v
+test-flow:
+	docker exec mlops_prefect_worker uv run --no-sync python -c "from flows.retrain_flow import self_healing_flow; self_healing_flow(require_human_approval=False)"

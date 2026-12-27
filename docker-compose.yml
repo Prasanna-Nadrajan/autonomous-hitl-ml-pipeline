@@ -35,7 +35,7 @@ services:
       - minio
     entrypoint: ["uv", "run", "--no-sync", "python", "-c", "import time, boto3; time.sleep(5); s3 = boto3.client('s3', endpoint_url='http://minio:9000', aws_access_key_id='minioadmin', aws_secret_access_key='minioadmin'); existing = [b['Name'] for b in s3.list_buckets().get('Buckets', [])]; [s3.create_bucket(Bucket=b) for b in ['mlflow-artifacts', 'dvc-storage'] if b not in existing]; print('Buckets ready')"]
 
-  mlflow:
+  mlflow: 
     image: ghcr.io/mlflow/mlflow:v3.18.2-full
     container_name: mlops_mlflow
     depends_on:
@@ -57,36 +57,47 @@ services:
       --port 5000
       --allowed-hosts "*"
 
-  airflow:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.airflow
-    container_name: mlops_airflow
+  prefect-server:
+    image: self-healing-ml-pipeline-api:latest
+    container_name: mlops_prefect_server
     depends_on:
+      api:
+        condition: service_started
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: sqlite+aiosqlite:////root/.prefect/prefect.db
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+      PREFECT_SERVER_API_PORT: 4200
+    ports:
+      - "4200:4200"
+    volumes:
+      - prefect_data:/root/.prefect
+    command: ["uv", "run", "--no-sync", "prefect", "server", "start", "--host", "0.0.0.0"]
+
+  prefect-worker:
+    image: self-healing-ml-pipeline-api:latest
+    container_name: mlops_prefect_worker
+    depends_on:
+      prefect-server:
+        condition: service_started
       postgres:
         condition: service_healthy
+      mlflow:
+        condition: service_started
     environment:
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://mlops:mlops_pass@postgres:5432/mlops_db
-      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
-      AIRFLOW__WEBSERVER__SECRET_KEY: 'super_secret_local_key'
+      PREFECT_API_URL: http://prefect-server:4200/api
       POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-mlops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlops_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-mlops_db}
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
     volumes:
-      - ./dags:/opt/airflow/dags
-      - ./src:/opt/airflow/src
-      - ./data:/opt/airflow/data
-    ports:
-      - "8080:8080"
-    command: >
-      bash -c "
-      airflow db migrate &&
-      airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true &&
-      airflow webserver & airflow scheduler
-      "
+      - ./data:/app/data
+      - ./flows:/app/flows
+      - ./src:/app/src
+    command: ["uv", "run", "--no-sync", "python", "flows/retrain_flow.py"]
 
   api:
     build:
@@ -113,3 +124,4 @@ services:
 volumes:
   postgres_data:
   minio_data:
+  prefect_data:

@@ -1,13 +1,13 @@
 import pandas as pd
-from sqlalchemy import create_engine
 from evidently import Report
 from evidently.presets import DataDriftPreset
+from sqlalchemy import create_engine
 
 from src.config import (
-    DATABASE_URL,
-    DATA_DIR,
-    NUMERIC_FEATURES,
     CATEGORICAL_FEATURES,
+    DATA_DIR,
+    DATABASE_URL,
+    NUMERIC_FEATURES,
 )
 
 FEATURE_COLS = NUMERIC_FEATURES + CATEGORICAL_FEATURES

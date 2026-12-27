@@ -1,6 +1,5 @@
 import os
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 import mlflow
 import mlflow.sklearn
@@ -40,7 +39,7 @@ class InferenceLog(Base):
     __tablename__ = "inference_logs"
 
     id = Column(Integer, primary_key=True, index=True)
-    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    timestamp = Column(DateTime, default=lambda: datetime.now(UTC), index=True)
     tenure = Column(Integer, nullable=False)
     MonthlyCharges = Column(Float, nullable=False)
     TotalCharges = Column(Float, nullable=False)
@@ -100,7 +99,7 @@ class PredictionResponse(BaseModel):
     prediction: int
     churn_probability: float
     needs_review: bool
-    model_version: Optional[str]
+    model_version: str | None
 
 
 class HumanReviewSubmission(BaseModel):

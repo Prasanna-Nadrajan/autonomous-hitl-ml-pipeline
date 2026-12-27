@@ -1,10 +1,11 @@
 import argparse
 import random
 import time
-import requests
-import pandas as pd
 
-from src.config import RAW_DATA_PATH, NUMERIC_FEATURES, CATEGORICAL_FEATURES
+import pandas as pd
+import requests
+
+from src.config import CATEGORICAL_FEATURES, NUMERIC_FEATURES, RAW_DATA_PATH
 
 API_URL = "http://localhost:8001/predict"
 

@@ -1,4 +1,5 @@
 from unittest.mock import MagicMock, patch
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,9 +12,6 @@ import src.app as app_module
 from src.train import validate_training_data
 
 
-# ---------------------------------------------------------------------------
-# Fixtures: In-Memory SQLite DB & Mock Model (No External Services Needed)
-# ---------------------------------------------------------------------------
 @pytest.fixture()
 def client():
     test_engine = create_engine(
@@ -21,16 +19,15 @@ def client():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
     app_module.Base.metadata.create_all(bind=test_engine)
 
     mock_model = MagicMock()
-    # Default probability 0.50 -> falls inside [0.35, 0.65] uncertainty zone
     mock_model.predict_proba.return_value = np.array([[0.50, 0.50]])
 
     with (
         patch.object(app_module, "engine", test_engine),
-        patch.object(app_module, "SessionLocal", TestingSessionLocal),
+        patch.object(app_module, "SessionLocal", testing_session_local),
         patch.dict(
             app_module.model_state,
             {"model": mock_model, "version": "1", "model_uri": "models:/test@champion"},
@@ -51,9 +48,6 @@ SAMPLE_PAYLOAD = {
 }
 
 
-# ---------------------------------------------------------------------------
-# FastAPI & HITL Review Queue Tests
-# ---------------------------------------------------------------------------
 def test_health_endpoint(client):
     test_client, _ = client
     resp = test_client.get("/health")
@@ -75,13 +69,11 @@ def test_predict_flags_uncertain_sample_for_hitl(client):
     assert data["churn_probability"] == 0.52
     assert data["needs_review"] is True
 
-    # Verify item appears in HITL review queue
     queue_resp = test_client.get("/review-queue")
     assert queue_resp.status_code == 200
     assert queue_resp.json()["pending_count"] == 1
     log_id = queue_resp.json()["items"][0]["id"]
 
-    # Submit human ground truth and confirm it leaves the pending queue
     review_resp = test_client.post(f"/review/{log_id}", json={"human_label": 0})
     assert review_resp.status_code == 200
     assert review_resp.json()["human_label"] == 0
@@ -106,9 +98,6 @@ def test_review_nonexistent_log_returns_404(client):
     assert resp.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# Data Validation Gate Tests
-# ---------------------------------------------------------------------------
 def test_validate_training_data_passes_valid_df():
     df = pd.DataFrame(
         {
@@ -127,7 +116,7 @@ def test_validate_training_data_passes_valid_df():
 
 
 def test_validate_training_data_blocks_nans_and_small_batches():
-    small_df = pd.DataFrame({"tenure":, "Churn": [0, 1]})
+    small_df = pd.DataFrame({"tenure": list(range(2)), "Churn": list(range(2))})
     with pytest.raises(ValueError, match="too small"):
         validate_training_data(small_df)
 

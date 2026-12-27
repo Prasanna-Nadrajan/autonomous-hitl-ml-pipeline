@@ -138,13 +138,7 @@ def load_champion_model() -> str:
     mv = client.get_model_version_by_alias(MODEL_NAME, "champion")
     uri = f"models:/{MODEL_NAME}@champion"
 
-    loaded = mlflow.sklearn.load_model(
-        uri,
-        skops_trusted_types=[
-            "xgboost.core.Booster",
-            "xgboost.sklearn.XGBClassifier",
-        ],
-    )
+    loaded = mlflow.sklearn.load_model(uri)
     model_state["model"] = loaded
     model_state["model_uri"] = uri
     model_state["version"] = str(mv.version)
